@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay Split</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:1rem;background:#111;color:#eee}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}
+.tile{width:3rem;height:3rem;display:grid;place-items:center;background:#2a6;border-radius:.5rem;font-weight:bold}
+button{padding:.6rem 1rem;margin:.25rem;border:0;border-radius:.4rem;background:#48f;color:#fff;cursor:pointer}
+button:disabled{background:#555;cursor:not-allowed}
+button:focus{outline:3px solid #ff0}
+#msg{min-height:2rem;font-weight:bold}
+</style></head><body>
+<h1>Relay Split</h1>
+<p>Take a tile from either end. <b>You may not take the same end your opponent just took</b> (unless forced). Highest score wins.</p>
+<div id="board" class="row"></div>
+<p>Scores — You (MAX): <span id="smax">0</span> | AI (MIN): <span id="smin">0</span></p>
+<div>
+  <button id="takeL">Take Left</button>
+  <button id="takeR">Take Right</button>
+  <button id="restart">Restart</button>
+</div>
+<p id="msg"></p>
+
+<!-- search engine loaded separately -->
+<script src="minimax.js"></script>
+<script>
+const RS = window.RelaySplit;
+const ROW0 = [3,9,1,2,8,4];
+let S;
+
+function init() {
+  S = { row: ROW0.slice(), leftLocked:false, rightLocked:false,
+        turn:'MAX', scoreMAX:0, scoreMIN:0 };
+  document.getElementById('msg').textContent = '';
+  render();
+}
+
+function render() {
+  const b = document.getElementById('board');
+  b.innerHTML = '';
+  S.row.forEach(v => {
+    const d = document.createElement('div');
+    d.className = 'tile'; d.textContent = v; b.appendChild(d);
+  });
+  document.getElementById('smax').textContent = S.scoreMAX;
+  document.getElementById('smin').textContent = S.scoreMIN;
+  const lm = RS.legalMoves(S);
+  document.getElementById('takeL').disabled = S.turn !== 'MAX' || !lm.includes('L');
+  document.getElementById('takeR').disabled = S.turn !== 'MAX' || !lm.includes('R');
+  if (RS.terminal(S)) {
+    const w = S.scoreMAX > S.scoreMIN ? 'You win!'
+            : S.scoreMAX < S.scoreMIN ? 'AI wins!' : 'Draw!';
+    document.getElementById('msg').textContent =
+      `Game over — ${w} (${S.scoreMAX}–${S.scoreMIN})`;
+  }
+}
+
+function human(mv) {
+  if (S.turn !== 'MAX' || !RS.legalMoves(S).includes(mv)) return;
+  S = RS.applyMove(S, mv);
+  render();
+  if (!RS.terminal(S)) setTimeout(ai, 200);
+}
+
+function ai() {
+  const nodes = { count: 0 };
+  const { score, move } = RS.alphabeta(S, 8, -Infinity, Infinity, false, nodes);
+  if (move) S = RS.applyMove(S, move);
+  render();
+  if (!RS.terminal(S))
+    document.getElementById('msg').textContent =
+      `AI chose ${move} (score ${score}, visited ${nodes.count} nodes). Your turn.`;
+}
+
+document.getElementById('takeL').onclick  = () => human('L');
+document.getElementById('takeR').onclick  = () => human('R');
+document.getElementById('restart').onclick = init;
+init();
+</script>
+</body></html>
