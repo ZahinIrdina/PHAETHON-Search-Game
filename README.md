@@ -33,6 +33,12 @@ Phaethon is a two-player turn-based grid game built with plain HTML, CSS, and Ja
 - Illegal move: From `(2, 1)`, moving `Up` back to `(1, 1)` is rejected because `(1, 1)` is already burned.
 - Ending: `MIN` moves `Down` to `(3, 1)` for `+2` points; since `(3, 1)` is a dead end with no open neighbors, `MIN` gets `+3` trap bonus and wins `5` to `4`.
 
+**Additional paper round check (Rodzer, from `(0, 0)`):**
+- Legal move: `MAX` moves `Down` to `(1, 0)` and gains `+3` points.
+- Illegal move: From `(1, 0)`, moving `Left` off the 4x4 board is rejected.
+- Ending: Moves continue until a player lands on a dead-end tile with no open neighbors, earning the `+3` trap bonus and ending the round.
+
+
 ## State & Search Algorithm
 
 The search engine lives in `minimax.js` separately from the UI:
