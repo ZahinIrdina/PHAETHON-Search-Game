@@ -1,115 +1,148 @@
 (function (root) {
-  const MAX_HEAT = 10;
-  const RESET_HEAT = 3;
-  const INITIAL_ORBS = [4, 6, 3, 5, 2, 7, 4];
-  const INITIAL_HEAT = 4;
+  const TRAP_BONUS = 3;
+  const DEFAULT_GRID = [
+    [0, 3, 3, 4],
+    [3, 4, 4, 3],
+    [2, 4, 5, 2],
+    [4, 2, 3, 4],
+  ];
 
-  function createInitialState(orbs = INITIAL_ORBS, heat = INITIAL_HEAT) {
+  // Fixed move order for deterministic tie-breaking
+  const DIRS = [
+    { key: 'U', dr: -1, dc: 0, label: 'Up' },
+    { key: 'D', dr: 1,  dc: 0, label: 'Down' },
+    { key: 'L', dr: 0,  dc: -1, label: 'Left' },
+    { key: 'R', dr: 0,  dc: 1, label: 'Right' },
+  ];
+
+  function clone2D(arr) {
+    return arr.map(row => row.slice());
+  }
+
+  function createState(options) {
+    const opts = options || {};
+    const grid = clone2D(opts.grid || DEFAULT_GRID);
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const row = opts.row !== undefined ? opts.row : 0;
+    const col = opts.col !== undefined ? opts.col : 0;
+
+    let burned;
+    if (opts.burned) {
+      burned = clone2D(opts.burned);
+    } else {
+      burned = Array.from({ length: rows }, () => Array(cols).fill(false));
+      burned[row][col] = true;
+    }
+
     return {
-      orbs: orbs.slice(),
-      heat,
-      turn: 'MAX',
-      scoreMAX: 0,
-      scoreMIN: 0,
-      lastAction: null,
+      grid,
+      burned,
+      row,
+      col,
+      turn: opts.turn || 'MAX',
+      scoreMAX: opts.scoreMAX || 0,
+      scoreMIN: opts.scoreMIN || 0,
+      lastMove: null,
     };
   }
 
-  /**
-   * Returns legal moves in deterministic order ['L', 'M', 'R']:
-   * - 'L' (Leftmost orb, index 0): legal when >= 1 orb remains
-   * - 'M' (2nd-from-Left / Inner Orbit, index 1): legal when >= 3 orbs remain
-   * - 'R' (Rightmost orb, index len - 1): legal when >= 2 orbs remain
-   */
-  function legalMoves(s) {
-    if (!s || !Array.isArray(s.orbs) || s.orbs.length === 0) return [];
-    if (s.orbs.length === 1) return ['L'];
-    if (s.orbs.length === 2) return ['L', 'R'];
-    return ['L', 'M', 'R'];
+  function targetCoords(s, mv) {
+    const d = DIRS.find(item => item.key === mv);
+    if (!d) return null;
+    const nr = s.row + d.dr;
+    const nc = s.col + d.dc;
+    if (nr < 0 || nr >= s.grid.length || nc < 0 || nc >= s.grid[0].length) {
+      return null;
+    }
+    return { row: nr, col: nc };
   }
 
-  function moveIndex(s, mv) {
-    if (mv === 'L') return 0;
-    if (mv === 'M') return 1;
-    if (mv === 'R') return s.orbs.length - 1;
-    return -1;
+  function legalMoves(s) {
+    const moves = [];
+    for (const d of DIRS) {
+      const nr = s.row + d.dr;
+      const nc = s.col + d.dc;
+      if (
+        nr >= 0 &&
+        nr < s.grid.length &&
+        nc >= 0 &&
+        nc < s.grid[0].length &&
+        !s.burned[nr][nc]
+      ) {
+        moves.push(d.key);
+      }
+    }
+    return moves;
   }
 
   function applyMove(s, mv) {
-    const allowed = legalMoves(s);
-    if (!allowed.includes(mv)) {
-      throw new Error(
-        `Illegal move "${mv}" for state with ${s && s.orbs ? s.orbs.length : 0} orb(s). Legal: [${allowed.join(', ')}]`
-      );
+    const legal = legalMoves(s);
+    if (!legal.includes(mv)) {
+      throw new Error(`Illegal move "${mv}" from (${s.row}, ${s.col})`);
     }
-    const orbs = s.orbs.slice();
-    const idx = moveIndex(s, mv);
-    const taken = orbs.splice(idx, 1)[0];
-    const rawHeat = s.heat + taken;
-    const scorched = rawHeat > MAX_HEAT;
-    const delta = scorched ? -taken : taken;
-    const heat = scorched ? RESET_HEAT : rawHeat;
 
-    return {
-      orbs,
-      heat,
+    const pos = targetCoords(s, mv);
+    const burned = clone2D(s.burned);
+    burned[pos.row][pos.col] = true;
+
+    const tilePoints = s.grid[pos.row][pos.col];
+    const next = {
+      grid: s.grid,
+      burned,
+      row: pos.row,
+      col: pos.col,
       turn: s.turn === 'MAX' ? 'MIN' : 'MAX',
-      scoreMAX: s.scoreMAX + (s.turn === 'MAX' ? delta : 0),
-      scoreMIN: s.scoreMIN + (s.turn === 'MIN' ? delta : 0),
-      lastAction: {
-        player: s.turn,
-        move: mv,
-        orb: taken,
-        scorched,
-        delta,
-        prevHeat: s.heat,
-        newHeat: heat,
-      },
+      scoreMAX: s.scoreMAX + (s.turn === 'MAX' ? tilePoints : 0),
+      scoreMIN: s.scoreMIN + (s.turn === 'MIN' ? tilePoints : 0),
+      lastMove: null,
     };
+
+    // If opponent has no legal moves left, mover gets the +3 trap bonus
+    const trapped = legalMoves(next).length === 0;
+    if (trapped) {
+      if (s.turn === 'MAX') next.scoreMAX += TRAP_BONUS;
+      else next.scoreMIN += TRAP_BONUS;
+    }
+
+    next.lastMove = {
+      player: s.turn,
+      move: mv,
+      toRow: pos.row,
+      toCol: pos.col,
+      tilePoints,
+      trapped,
+    };
+
+    return next;
   }
 
   function terminal(s) {
-    return s.orbs.length === 0;
+    return legalMoves(s).length === 0;
   }
 
   function utility(s) {
     return s.scoreMAX - s.scoreMIN;
   }
 
-  /**
-   * Heuristic evaluation from MAX's perspective for non-terminal cutoff states (depth === 0):
-   * - Base term: current score difference (scoreMAX - scoreMIN)
-   * - Heat-trap term: if every legal move forces a Solar Scorch (heat + minLegalOrb > 10),
-   *   the active player suffers an unavoidable penalty of at least minLegalOrb.
-   * - High-heat pressure: if heat >= 8 without guaranteed scorch, slight penalty (-1) to active turn.
-   */
+  // Heuristic evaluation from MAX's perspective when depth cutoff is reached
   function evaluate(s) {
     if (terminal(s)) return utility(s);
-    const diff = s.scoreMAX - s.scoreMIN;
-    const moves = legalMoves(s);
-    const legalVals = moves.map(m => s.orbs[moveIndex(s, m)]);
-    const minOrb = Math.min(...legalVals);
-
-    let heatTerm = 0;
-    if (s.heat + minOrb > MAX_HEAT) {
-      heatTerm = s.turn === 'MIN' ? minOrb : -minOrb;
-    } else if (s.heat >= 8) {
-      heatTerm = s.turn === 'MIN' ? 1 : -1;
-    }
-    return diff + heatTerm;
+    const scoreDiff = s.scoreMAX - s.scoreMIN;
+    const mobility = legalMoves(s).length;
+    return scoreDiff + (s.turn === 'MAX' ? mobility : -mobility);
   }
 
   function minimax(s, depth, maximizing, nodes) {
     const counter = nodes || { count: 0 };
     counter.count++;
 
-    // Handle terminal states first, then depth cutoff
     if (terminal(s)) return { score: utility(s), move: null };
     if (depth <= 0) return { score: evaluate(s), move: null };
 
     const moves = legalMoves(s);
     let best = maximizing ? -Infinity : Infinity;
-    let bestMove = moves[0] || null;
+    let bestMove = moves[0];
 
     for (const m of moves) {
       const { score } = minimax(applyMove(s, m), depth - 1, !maximizing, counter);
@@ -125,12 +158,11 @@
     const counter = nodes || { count: 0 };
     counter.count++;
 
-    // Handle terminal states first, then depth cutoff
     if (terminal(s)) return { score: utility(s), move: null };
     if (depth <= 0) return { score: evaluate(s), move: null };
 
     const moves = legalMoves(s);
-    let bestMove = moves[0] || null;
+    let bestMove = moves[0];
 
     if (maximizing) {
       let v = -Infinity;
@@ -141,7 +173,7 @@
           bestMove = m;
         }
         alpha = Math.max(alpha, v);
-        if (alpha >= beta) break; // Beta cutoff
+        if (alpha >= beta) break;
       }
       return { score: v, move: bestMove };
     } else {
@@ -153,20 +185,39 @@
           bestMove = m;
         }
         beta = Math.min(beta, v);
-        if (alpha >= beta) break; // Alpha cutoff
+        if (alpha >= beta) break;
       }
       return { score: v, move: bestMove };
     }
   }
 
+  // Worked paper example state: piece at (1,1) on the standard board with 5 open tiles left
+  function createPaperTraceState() {
+    const burned = [
+      [true, false, true,  true],
+      [true, true,  true,  true],
+      [true, false, false, false],
+      [true, false, true,  true],
+    ];
+    return createState({
+      grid: DEFAULT_GRID,
+      burned,
+      row: 1,
+      col: 1,
+      turn: 'MAX',
+      scoreMAX: 0,
+      scoreMIN: 0,
+    });
+  }
+
   const api = {
-    MAX_HEAT,
-    RESET_HEAT,
-    INITIAL_ORBS,
-    INITIAL_HEAT,
-    createInitialState,
+    TRAP_BONUS,
+    DEFAULT_GRID,
+    DIRS,
+    createState,
+    createPaperTraceState,
+    targetCoords,
     legalMoves,
-    moveIndex,
     applyMove,
     terminal,
     utility,
@@ -175,10 +226,6 @@
     alphabeta,
   };
 
-  if (typeof window !== 'undefined') {
-    root.PhaethonChariot = api;
-  }
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = api;
-  }
+  if (typeof window !== 'undefined') root.Phaethon = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
