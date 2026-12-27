@@ -95,8 +95,10 @@ Piece is at `(1, 1)`, `turn = MAX`, `scores = (0, 0)`. Open tiles left:
 
 ## Team Contributions & Verification
 
-- **Zahin Irdina:** Repository setup, GitHub Pages configuration, initial game prototype upload, and initial README draft.
-- **Khairil Hakim:** Implemented the 4x4 Phaethon board rules and Alpha-Beta/Minimax search engine (`minimax.js`), wrote automated tests (`tests.js`), built the grid UI (`index.html`), and documented the search trace and test table.
+- **Rodzer (Rules Designer):** Designed the 4x4 Phaethon board rules, burned-tile trail and +3 trap bonus mechanic, edge cases, and the paper round / worked Alpha-Beta trace.
+- **Muhammad Khairil Hakim (Search Engineer):** Implemented the state transition logic, depth-limited Alpha-Beta Pruning and Minimax search, deterministic tie-breaking, cutoff evaluation (`minimax.js`), and unit tests (`tests.js`).
+- **Nurul Nashratul Balqis (GUI Developer):** Built the dependency-free 4x4 grid interface (`index.html`) with valid-move highlights, keyboard controls, illegal-move feedback, hint highlight, and responsive mobile layout.
+- **Zahin Irdina (Tester & Release Lead):** Set up the repository and GitHub Pages deployment, ran the manual test suite across the live site and extracted ZIP, and compiled the release documentation.
 
 **Verification steps recorded:**
 1. Ran `node tests.js` locally to verify the paper trace, illegal move errors, trap bonus terminal score, depth-3 cutoff evaluation, and depth-8 node comparison (`217` vs `471` nodes).
