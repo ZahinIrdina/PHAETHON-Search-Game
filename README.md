@@ -103,7 +103,7 @@ Piece is at `(1, 1)`, `turn = MAX`, `scores = (0, 0)`. Open tiles left:
 
 - **Rodzer (Rules Designer):** Designed the 4x4 Phaethon board rules, burned-tile trail and +3 trap bonus mechanic, edge cases, and the paper round / worked Alpha-Beta trace.
 - **Muhammad Khairil Hakim (Search Engineer):** Implemented the state transition logic, depth-limited Alpha-Beta Pruning and Minimax search, deterministic tie-breaking, cutoff evaluation (`minimax.js`), and unit tests (`tests.js`).
-- **Nurul Nashratul Balqis (GUI Developer):** Built the dependency-free 4x4 grid interface (`index.html`) with valid-move highlights, keyboard controls, illegal-move feedback, hint highlight, and responsive mobile layout.
+- **Nurul Nasrahtul Balqis (GUI Developer):** Built the dependency-free 4x4 grid interface (`index.html`) with valid-move highlights, keyboard controls, illegal-move feedback, hint highlight, and responsive mobile layout.
 - **Zahin Irdina (Tester & Release Lead):** Set up the repository and GitHub Pages deployment, ran the manual test suite across the live site and extracted ZIP, and compiled the release documentation.
 
 **Verification steps recorded:**
