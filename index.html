@@ -1,80 +1,841 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Relay Split</title>
-<style>
-body{font-family:system-ui,sans-serif;margin:0;padding:1rem;background:#111;color:#eee}
-.row{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}
-.tile{width:3rem;height:3rem;display:grid;place-items:center;background:#2a6;border-radius:.5rem;font-weight:bold}
-button{padding:.6rem 1rem;margin:.25rem;border:0;border-radius:.4rem;background:#48f;color:#fff;cursor:pointer}
-button:disabled{background:#555;cursor:not-allowed}
-button:focus{outline:3px solid #ff0}
-#msg{min-height:2rem;font-weight:bold}
-</style></head><body>
-<h1>Relay Split</h1>
-<p>Take a tile from either end. <b>You may not take the same end your opponent just took</b> (unless forced). Highest score wins.</p>
-<div id="board" class="row"></div>
-<p>Scores — You (MAX): <span id="smax">0</span> | AI (MIN): <span id="smin">0</span></p>
-<div>
-  <button id="takeL">Take Left</button>
-  <button id="takeR">Take Right</button>
-  <button id="restart">Restart</button>
-</div>
-<p id="msg"></p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phaethon's Chariot — Solar Altitude Duel</title>
+  <style>
+    :root {
+      --bg: #0c0e16;
+      --panel: #151928;
+      --panel-alt: #1c2236;
+      --border: #2c3554;
+      --text: #f3f5fb;
+      --muted: #a6b0cf;
+      --gold: #f5b942;
+      --gold-bright: #ffd66b;
+      --cyan: #4cc9f0;
+      --danger: #ff5964;
+      --safe: #3ddc97;
+      --focus: #ffe66d;
+    }
 
-<!-- search engine loaded separately -->
-<script src="minimax.js"></script>
-<script>
-const RS = window.RelaySplit;
-const ROW0 = [3,9,1,2,8,4];
-let S;
+    * { box-sizing: border-box; }
 
-function init() {
-  S = { row: ROW0.slice(), leftLocked:false, rightLocked:false,
-        turn:'MAX', scoreMAX:0, scoreMIN:0 };
-  document.getElementById('msg').textContent = '';
-  render();
-}
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 50% 0%, #1f2540 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+      padding: 1rem;
+    }
 
-function render() {
-  const b = document.getElementById('board');
-  b.innerHTML = '';
-  S.row.forEach(v => {
-    const d = document.createElement('div');
-    d.className = 'tile'; d.textContent = v; b.appendChild(d);
-  });
-  document.getElementById('smax').textContent = S.scoreMAX;
-  document.getElementById('smin').textContent = S.scoreMIN;
-  const lm = RS.legalMoves(S);
-  document.getElementById('takeL').disabled = S.turn !== 'MAX' || !lm.includes('L');
-  document.getElementById('takeR').disabled = S.turn !== 'MAX' || !lm.includes('R');
-  if (RS.terminal(S)) {
-    const w = S.scoreMAX > S.scoreMIN ? 'You win!'
-            : S.scoreMAX < S.scoreMIN ? 'AI wins!' : 'Draw!';
-    document.getElementById('msg').textContent =
-      `Game over — ${w} (${S.scoreMAX}–${S.scoreMIN})`;
-  }
-}
+    .container {
+      max-width: 880px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
 
-function human(mv) {
-  if (S.turn !== 'MAX' || !RS.legalMoves(S).includes(mv)) return;
-  S = RS.applyMove(S, mv);
-  render();
-  if (!RS.terminal(S)) setTimeout(ai, 200);
-}
+    header {
+      background: linear-gradient(135deg, #1b2038 0%, #141827 100%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.1rem 1.25rem;
+    }
 
-function ai() {
-  const nodes = { count: 0 };
-  const { score, move } = RS.alphabeta(S, 8, -Infinity, Infinity, false, nodes);
-  if (move) S = RS.applyMove(S, move);
-  render();
-  if (!RS.terminal(S))
-    document.getElementById('msg').textContent =
-      `AI chose ${move} (score ${score}, visited ${nodes.count} nodes). Your turn.`;
-}
+    .eyebrow {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+      font-weight: 700;
+      margin: 0 0 0.25rem;
+    }
 
-document.getElementById('takeL').onclick  = () => human('L');
-document.getElementById('takeR').onclick  = () => human('R');
-document.getElementById('restart').onclick = init;
-init();
-</script>
-</body></html>
+    h1 {
+      margin: 0 0 0.45rem;
+      font-size: clamp(1.35rem, 3.5vw, 1.85rem);
+      color: #fff;
+    }
+
+    .rules-summary {
+      margin: 0;
+      font-size: 0.93rem;
+      color: var(--muted);
+    }
+
+    .rules-summary strong { color: var(--text); }
+
+    .rules-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 0.7rem;
+    }
+
+    .pill {
+      font-size: 0.8rem;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      color: var(--text);
+    }
+
+    .pill.scorch-pill {
+      border-color: rgba(255, 89, 100, 0.5);
+      color: #ffb3b8;
+    }
+
+    .hud-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+
+    .score-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .player-box {
+      flex: 1;
+      padding: 0.6rem 0.75rem;
+      border-radius: 10px;
+      background: var(--panel-alt);
+      border: 1px solid transparent;
+    }
+
+    .player-box.active-max {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 1px rgba(245, 185, 66, 0.25);
+    }
+
+    .player-box.active-min {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 1px rgba(76, 201, 240, 0.25);
+    }
+
+    .player-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: block;
+    }
+
+    .player-score {
+      font-size: 1.55rem;
+      font-weight: 800;
+    }
+
+    .max-color { color: var(--gold-bright); }
+    .min-color { color: var(--cyan); }
+
+    .heat-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 0.45rem;
+    }
+
+    .heat-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .heat-value {
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
+    .heat-track {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+      height: 16px;
+      margin-bottom: 0.4rem;
+    }
+
+    .heat-seg {
+      border-radius: 3px;
+      background: #232a42;
+      transition: background 0.2s ease;
+    }
+
+    .heat-seg.on-safe { background: var(--safe); }
+    .heat-seg.on-warn { background: var(--gold); }
+    .heat-seg.on-crit { background: var(--danger); }
+
+    .heat-caption {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .arena-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .arena-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .turn-badge {
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+    }
+
+    .orbs-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      justify-content: center;
+      padding: 0.75rem 0.25rem;
+      min-height: 6.2rem;
+      align-items: center;
+    }
+
+    .orb {
+      width: 4.5rem;
+      min-height: 5.1rem;
+      border-radius: 12px;
+      background: #1d243b;
+      border: 2px solid #2e385c;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.35rem 0.3rem;
+      cursor: not-allowed;
+      opacity: 0.68;
+      transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+      font-family: inherit;
+    }
+
+    .orb.selectable {
+      cursor: pointer;
+      opacity: 1;
+      background: linear-gradient(180deg, #273152 0%, #1a2138 100%);
+      border-color: var(--gold);
+    }
+
+    .orb.selectable.will-scorch {
+      border-color: var(--danger);
+      background: linear-gradient(180deg, #3b1e2b 0%, #221624 100%);
+    }
+
+    .orb.selectable:hover {
+      transform: translateY(-3px);
+    }
+
+    .orb:focus-visible, button:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    .orb-tag {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 0.1rem 0.38rem;
+      border-radius: 5px;
+      background: rgba(245, 185, 66, 0.18);
+      color: var(--gold-bright);
+    }
+
+    .orb.locked .orb-tag {
+      background: rgba(166, 176, 207, 0.12);
+      color: var(--muted);
+    }
+
+    .orb-val {
+      font-size: 1.45rem;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .orb-effect {
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .eff-safe { color: var(--safe); }
+    .eff-scorch { color: var(--danger); }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      justify-content: center;
+      margin-top: 0.5rem;
+    }
+
+    button.ctrl-btn {
+      padding: 0.62rem 0.95rem;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      font-family: inherit;
+      background: #283357;
+      color: #fff;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+
+    button.ctrl-btn.primary {
+      background: #d4941f;
+      border-color: #f5b942;
+      color: #0d101b;
+    }
+
+    button.ctrl-btn.primary:hover:not(:disabled) {
+      background: #ebb03c;
+    }
+
+    button.ctrl-btn.secondary:hover:not(:disabled) {
+      background: #344372;
+    }
+
+    button.ctrl-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .status-banner {
+      padding: 0.8rem 1rem;
+      border-radius: 10px;
+      background: var(--panel-alt);
+      border-left: 4px solid var(--gold);
+      font-size: 0.93rem;
+      min-height: 3.1rem;
+      display: flex;
+      align-items: center;
+    }
+
+    .status-banner.error {
+      border-left-color: var(--danger);
+      background: rgba(255, 89, 100, 0.12);
+      color: #ffd0d4;
+    }
+
+    .status-banner.endgame {
+      border-left-color: var(--safe);
+      background: rgba(61, 220, 151, 0.13);
+      font-size: 1.02rem;
+      font-weight: 700;
+    }
+
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .panel-heading {
+      margin: 0 0 0.55rem;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .telemetry-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.88rem;
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .telemetry-list li {
+      display: flex;
+      justify-content: space-between;
+      padding-bottom: 0.28rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .history-log {
+      margin: 0;
+      padding-left: 1.15rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .history-log li { margin-bottom: 0.25rem; }
+    .history-log .scorch-tag { color: var(--danger); font-weight: 700; }
+    .history-log .safe-tag { color: var(--safe); font-weight: 700; }
+
+    .kbd-hint {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    kbd {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.1rem 0.35rem;
+      font-size: 0.75rem;
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 0.6rem; }
+      .orb { width: 3.85rem; min-height: 4.7rem; }
+      button.ctrl-btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <p class="eyebrow">SCSJ 3353 Artificial Intelligence • Alpha-Beta Pruning</p>
+      <h1>Phaethon's Chariot: Solar Altitude Duel</h1>
+      <p class="rules-summary">
+        Steer Helios's sun chariot against the AI Warden. On each turn, harvest a Solar Orb from
+        <strong>Left (L)</strong>, <strong>2nd-from-Left (M)</strong> (when ≥ 3 orbs remain), or
+        <strong>Right (R)</strong> (when ≥ 2 orbs remain). Highest score when all orbs are claimed wins.
+      </p>
+      <div class="rules-pills">
+        <span class="pill">Safe Harvest (Heat + Orb ≤ 10): <strong>+Orb pts</strong>, Heat rises</span>
+        <span class="pill scorch-pill">Solar Scorch (Heat + Orb &gt; 10): <strong>−Orb pts</strong>, Heat resets to 3</span>
+      </div>
+    </header>
+
+    <section class="hud-grid" aria-label="Scoreboard and Chariot Heat">
+      <div class="card">
+        <div class="score-row">
+          <div id="boxMax" class="player-box active-max">
+            <span class="player-label">You — Phaethon (MAX)</span>
+            <span id="scoreMax" class="player-score max-color">0</span>
+          </div>
+          <div id="boxMin" class="player-box">
+            <span class="player-label">AI — Helios Warden (MIN)</span>
+            <span id="scoreMin" class="player-score min-color">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="heat-header">
+          <span class="heat-title">Chariot Heat Gauge</span>
+          <span id="heatText" class="heat-value">4 / 10</span>
+        </div>
+        <div id="heatTrack" class="heat-track" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="4"></div>
+        <p id="heatCaption" class="heat-caption">Safe threshold: orbs ≤ 6 keep Heat ≤ 10.</p>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Solar Orbs Board">
+      <div class="arena-header">
+        <h2 class="arena-title">Celestial Orbit (<span id="orbCount">7</span> orbs remaining)</h2>
+        <span id="turnBadge" class="turn-badge">Your Turn (MAX)</span>
+      </div>
+
+      <div id="orbsBoard" class="orbs-row" role="group" aria-label="Remaining Solar Orbs"></div>
+
+      <div class="controls-bar">
+        <button id="btnL" class="ctrl-btn primary" type="button">Take Left (L)</button>
+        <button id="btnM" class="ctrl-btn primary" type="button">Take 2nd-Left (M)</button>
+        <button id="btnR" class="ctrl-btn primary" type="button">Take Right (R)</button>
+      </div>
+
+      <div class="controls-bar">
+        <button id="btnHint" class="ctrl-btn secondary" type="button">AI Hint / Compare Search (H)</button>
+        <button id="btnTrace" class="ctrl-btn secondary" type="button">Load Paper Trace [6,3,5] (D)</button>
+        <button id="btnRestart" class="ctrl-btn secondary" type="button">Restart Full Game (N)</button>
+      </div>
+    </section>
+
+    <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
+      Choose Left (L), 2nd-Left (M), or Right (R) to begin your solar run.
+    </div>
+
+    <section class="bottom-grid" aria-label="Search Telemetry and Move Log">
+      <div class="card">
+        <h3 class="panel-heading">Alpha-Beta vs. Minimax Telemetry (Depth 6)</h3>
+        <ul class="telemetry-list">
+          <li><span>Evaluated Role / Action</span><strong id="telAction">—</strong></li>
+          <li><span>Backed-up Score (MAX view)</span><strong id="telScore">—</strong></li>
+          <li><span>Alpha-Beta Nodes Visited</span><strong id="telAB">—</strong></li>
+          <li><span>Plain Minimax Nodes Visited</span><strong id="telMM">—</strong></li>
+          <li><span>Branches Pruned (α ≥ β)</span><strong id="telSaved">—</strong></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3 class="panel-heading">Flight &amp; Scorch Log</h3>
+        <ol id="historyLog" class="history-log"></ol>
+      </div>
+    </section>
+
+    <p class="kbd-hint">
+      Keyboard shortcuts: <kbd>L</kbd> Left • <kbd>M</kbd> 2nd-Left • <kbd>R</kbd> Right •
+      <kbd>H</kbd> AI Hint • <kbd>D</kbd> Load Paper Trace • <kbd>N</kbd> Restart
+    </p>
+  </main>
+
+  <script src="minimax.js"></script>
+  <script>
+    (function () {
+      const PC = window.PhaethonChariot;
+      const SEARCH_DEPTH = 6;
+      const MOVE_LABELS = { L: 'Left (L)', M: '2nd-Left (M)', R: 'Right (R)' };
+
+      let state = null;
+      let aiTimer = null;
+      let historyItems = [];
+
+      const elBoard = document.getElementById('orbsBoard');
+      const elScoreMax = document.getElementById('scoreMax');
+      const elScoreMin = document.getElementById('scoreMin');
+      const elBoxMax = document.getElementById('boxMax');
+      const elBoxMin = document.getElementById('boxMin');
+      const elHeatText = document.getElementById('heatText');
+      const elHeatTrack = document.getElementById('heatTrack');
+      const elHeatCaption = document.getElementById('heatCaption');
+      const elOrbCount = document.getElementById('orbCount');
+      const elTurnBadge = document.getElementById('turnBadge');
+      const elStatus = document.getElementById('statusBanner');
+      const elHistory = document.getElementById('historyLog');
+
+      const btnL = document.getElementById('btnL');
+      const btnM = document.getElementById('btnM');
+      const btnR = document.getElementById('btnR');
+      const btnHint = document.getElementById('btnHint');
+      const btnTrace = document.getElementById('btnTrace');
+      const btnRestart = document.getElementById('btnRestart');
+
+      function clearPendingAI() {
+        if (aiTimer !== null) {
+          clearTimeout(aiTimer);
+          aiTimer = null;
+        }
+      }
+
+      function setStatus(text, kind) {
+        elStatus.textContent = text;
+        elStatus.className = 'status-banner' + (kind ? ' ' + kind : '');
+      }
+
+      function setTelemetry(roleLabel, move, score, abNodes, mmNodes) {
+        document.getElementById('telAction').textContent =
+          move ? `${roleLabel} → ${MOVE_LABELS[move]}` : '—';
+        document.getElementById('telScore').textContent =
+          typeof score === 'number' ? (score > 0 ? `+${score}` : `${score}`) : '—';
+        document.getElementById('telAB').textContent =
+          typeof abNodes === 'number' ? `${abNodes} nodes` : '—';
+        document.getElementById('telMM').textContent =
+          typeof mmNodes === 'number' ? `${mmNodes} nodes` : '—';
+        if (typeof abNodes === 'number' && typeof mmNodes === 'number' && mmNodes > 0) {
+          const saved = mmNodes - abNodes;
+          const pct = ((saved / mmNodes) * 100).toFixed(1);
+          document.getElementById('telSaved').textContent = `${saved} saved (${pct}%)`;
+        } else {
+          document.getElementById('telSaved').textContent = '—';
+        }
+      }
+
+      function startNewGame(orbs, heat, bannerMsg) {
+        clearPendingAI();
+        state = PC.createInitialState(orbs, heat);
+        historyItems = [];
+        setTelemetry(null, null, null, null, null);
+        setStatus(
+          bannerMsg || 'New run started! Choose Left (L), 2nd-Left (M), or Right (R).',
+          ''
+        );
+        render();
+      }
+
+      function renderHeatGauge() {
+        elHeatText.textContent = `${state.heat} / ${PC.MAX_HEAT}`;
+        elHeatTrack.setAttribute('aria-valuenow', String(state.heat));
+        elHeatTrack.innerHTML = '';
+        for (let i = 1; i <= PC.MAX_HEAT; i++) {
+          const seg = document.createElement('div');
+          let cls = 'heat-seg';
+          if (i <= state.heat) {
+            cls += state.heat >= 9 ? ' on-crit' : state.heat >= 7 ? ' on-warn' : ' on-safe';
+          }
+          seg.className = cls;
+          elHeatTrack.appendChild(seg);
+        }
+        const maxSafe = PC.MAX_HEAT - state.heat;
+        elHeatCaption.textContent = PC.terminal(state)
+          ? 'Run complete — chariot returned to hangar.'
+          : maxSafe > 0
+          ? `Orbs ≤ ${maxSafe} harvest safely; orbs > ${maxSafe} trigger Solar Scorch (−Orb, Heat → 3).`
+          : 'Heat at 10/10! Any positive orb triggers Solar Scorch (−Orb, Heat → 3).';
+      }
+
+      function renderBoard() {
+        elBoard.innerHTML = '';
+        const legal = PC.legalMoves(state);
+        const indexToMove = {};
+        legal.forEach(m => {
+          indexToMove[PC.moveIndex(state, m)] = m;
+        });
+
+        state.orbs.forEach((val, idx) => {
+          const mv = indexToMove[idx] || null;
+          const willScorch = state.heat + val > PC.MAX_HEAT;
+          const canClick = state.turn === 'MAX' && mv !== null && !PC.terminal(state);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'orb' +
+            (canClick ? ' selectable' : ' locked') +
+            (willScorch ? ' will-scorch' : '');
+
+          const tagText = mv ? mv : `#${idx + 1}`;
+          const effText = willScorch ? `−${val} SCORCH` : `+${val} SAFE`;
+          const effClass = willScorch ? 'eff-scorch' : 'eff-safe';
+
+          btn.setAttribute(
+            'aria-label',
+            mv
+              ? `Orb ${val}, move ${MOVE_LABELS[mv]}, ${willScorch ? 'causes Solar Scorch minus ' + val : 'safe plus ' + val}`
+              : `Locked inner orb ${val}`
+          );
+
+          btn.innerHTML =
+            `<span class="orb-tag">${tagText}</span>` +
+            `<span class="orb-val">${val}</span>` +
+            `<span class="orb-effect ${effClass}">${effText}</span>`;
+
+          btn.addEventListener('click', () => {
+            if (mv) {
+              handleHumanMove(mv);
+            } else {
+              reportIllegalAttempt(
+                `Illegal move blocked: Orb #${idx + 1} (value ${val}) is locked in deep orbit. Choose Left (L), 2nd-Left (M), or Right (R).`
+              );
+            }
+          });
+
+          elBoard.appendChild(btn);
+        });
+      }
+
+      function render() {
+        elScoreMax.textContent = state.scoreMAX;
+        elScoreMin.textContent = state.scoreMIN;
+        elOrbCount.textContent = state.orbs.length;
+
+        const isTerm = PC.terminal(state);
+        elBoxMax.classList.toggle('active-max', !isTerm && state.turn === 'MAX');
+        elBoxMin.classList.toggle('active-min', !isTerm && state.turn === 'MIN');
+
+        if (isTerm) {
+          elTurnBadge.textContent = 'Run Complete';
+        } else {
+          elTurnBadge.textContent =
+            state.turn === 'MAX' ? 'Your Turn (MAX)' : 'AI Thinking (MIN)...';
+        }
+
+        renderHeatGauge();
+        renderBoard();
+
+        const legal = PC.legalMoves(state);
+        const humanReady = !isTerm && state.turn === 'MAX';
+
+        const lIdx = PC.moveIndex(state, 'L');
+        const mIdx = PC.moveIndex(state, 'M');
+        const rIdx = PC.moveIndex(state, 'R');
+
+        btnL.disabled = !humanReady || !legal.includes('L');
+        btnM.disabled = !humanReady || !legal.includes('M');
+        btnR.disabled = !humanReady || !legal.includes('R');
+        btnHint.disabled = !humanReady;
+
+        btnL.textContent = legal.includes('L')
+          ? `Take Left [L] (${state.orbs[lIdx]})`
+          : 'Take Left [L]';
+        btnM.textContent = legal.includes('M')
+          ? `Take 2nd-Left [M] (${state.orbs[mIdx]})`
+          : 'Take 2nd-Left [M]';
+        btnR.textContent = legal.includes('R')
+          ? `Take Right [R] (${state.orbs[rIdx]})`
+          : 'Take Right [R]';
+
+        elHistory.innerHTML = '';
+        historyItems.forEach(item => {
+          const li = document.createElement('li');
+          li.innerHTML = item;
+          elHistory.appendChild(li);
+        });
+        elHistory.scrollTop = elHistory.scrollHeight;
+
+        if (isTerm) {
+          const diff = PC.utility(state);
+          const outcome =
+            diff > 0
+              ? `Victory! You out-flew Helios Warden by +${diff}`
+              : diff < 0
+              ? `Defeat! Helios Warden leads by ${Math.abs(diff)}`
+              : 'Celestial Draw! Equal radiance scores';
+          setStatus(
+            `Game Over — ${outcome} (You: ${state.scoreMAX} | AI: ${state.scoreMIN}). Press Restart (N) to play again.`,
+            'endgame'
+          );
+        }
+      }
+
+      function recordAction(act) {
+        const who = act.player === 'MAX' ? 'You (MAX)' : 'AI (MIN)';
+        const tag = act.scorched
+          ? `<span class="scorch-tag">SCORCH ${act.delta}</span> (Heat ${act.prevHeat}+${act.orb}→${act.newHeat})`
+          : `<span class="safe-tag">+${act.delta} pts</span> (Heat ${act.prevHeat}→${act.newHeat})`;
+        historyItems.push(`<strong>${who}</strong> took <strong>${act.move}</strong> (orb ${act.orb}): ${tag}`);
+      }
+
+      function reportIllegalAttempt(reason) {
+        if (PC.terminal(state)) {
+          setStatus('Game is already over. Click Restart (N) to start a new run.', 'error');
+          return;
+        }
+        setStatus(reason, 'error');
+      }
+
+      function handleHumanMove(mv) {
+        if (PC.terminal(state)) {
+          reportIllegalAttempt('Game is already over. Click Restart (N) to play again.');
+          return;
+        }
+        if (state.turn !== 'MAX') {
+          reportIllegalAttempt('Please wait — AI (MIN) is computing its turn.');
+          return;
+        }
+        const legal = PC.legalMoves(state);
+        if (!legal.includes(mv)) {
+          const why =
+            mv === 'M'
+              ? 'Illegal move blocked: 2nd-Left (M) requires at least 3 orbs remaining.'
+              : mv === 'R'
+              ? 'Illegal move blocked: Right (R) requires at least 2 orbs remaining (use Left [L] for the last orb).'
+              : `Illegal move "${mv}".`;
+          reportIllegalAttempt(why);
+          return;
+        }
+
+        state = PC.applyMove(state, mv);
+        recordAction(state.lastAction);
+        render();
+
+        if (!PC.terminal(state)) {
+          setStatus('AI Warden is searching optimal response with Alpha-Beta Pruning...', '');
+          aiTimer = setTimeout(runAITurn, 260);
+        }
+      }
+
+      function runAITurn() {
+        aiTimer = null;
+        if (PC.terminal(state) || state.turn !== 'MIN') return;
+
+        const abNodes = { count: 0 };
+        const mmNodes = { count: 0 };
+        const abRes = PC.alphabeta(state, SEARCH_DEPTH, -Infinity, Infinity, false, abNodes);
+        PC.minimax(state, SEARCH_DEPTH, false, mmNodes);
+
+        setTelemetry('AI (MIN)', abRes.move, abRes.score, abNodes.count, mmNodes.count);
+
+        if (abRes.move) {
+          state = PC.applyMove(state, abRes.move);
+          const act = state.lastAction;
+          recordAction(act);
+          render();
+
+          if (!PC.terminal(state)) {
+            const effectDesc = act.scorched
+              ? `scorched (${act.delta} pts, Heat reset to 3)`
+              : `gained +${act.orb} pts (Heat ${act.newHeat}/10)`;
+            setStatus(
+              `AI chose ${MOVE_LABELS[act.move]} [orb ${act.orb}] and ${effectDesc}. Search score: ${abRes.score}, visited ${abNodes.count} nodes (Minimax: ${mmNodes.count}). Your turn!`,
+              ''
+            );
+          }
+        }
+      }
+
+      function showHint() {
+        if (PC.terminal(state) || state.turn !== 'MAX') return;
+        const abNodes = { count: 0 };
+        const mmNodes = { count: 0 };
+        const abRes = PC.alphabeta(state, SEARCH_DEPTH, -Infinity, Infinity, true, abNodes);
+        PC.minimax(state, SEARCH_DEPTH, true, mmNodes);
+
+        setTelemetry('Hint (MAX)', abRes.move, abRes.score, abNodes.count, mmNodes.count);
+        const idx = PC.moveIndex(state, abRes.move);
+        const orbVal = state.orbs[idx];
+        const saved = mmNodes.count - abNodes.count;
+        setStatus(
+          `AI Hint recommends ${MOVE_LABELS[abRes.move]} [orb ${orbVal}] → projected score ${abRes.score >= 0 ? '+' + abRes.score : abRes.score} (Alpha-Beta visited ${abNodes.count} nodes vs. Minimax ${mmNodes.count}, pruning ${saved} nodes).`,
+          ''
+        );
+      }
+
+      btnL.addEventListener('click', () => handleHumanMove('L'));
+      btnM.addEventListener('click', () => handleHumanMove('M'));
+      btnR.addEventListener('click', () => handleHumanMove('R'));
+      btnHint.addEventListener('click', showHint);
+      btnTrace.addEventListener('click', () => {
+        startNewGame(
+          [6, 3, 5],
+          5,
+          'Loaded Paper Trace state: Orbs [6, 3, 5], Heat 5/10, MAX to move. Click "AI Hint (H)" to verify Move M (score +14, 14 nodes vs 16)!'
+        );
+      });
+      btnRestart.addEventListener('click', () => startNewGame());
+
+      document.addEventListener('keydown', e => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+        const key = e.key.toUpperCase();
+        if (key === 'L') handleHumanMove('L');
+        else if (key === 'M') handleHumanMove('M');
+        else if (key === 'R') handleHumanMove('R');
+        else if (key === 'H') showHint();
+        else if (key === 'D') btnTrace.click();
+        else if (key === 'N') startNewGame();
+      });
+
+      startNewGame();
+    })();
+  </script>
+</body>
+</html>
